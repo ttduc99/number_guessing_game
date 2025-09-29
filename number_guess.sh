@@ -3,15 +3,28 @@ PSQL="psql --username=freecodecamp --dbname=number_guess -t --no-align -c"
 
 echo "Enter your username:"
 read USERNAME
+# trim whitespace
+USERNAME=$(echo "$USERNAME" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')
 
-USER_ID=$($PSQL "SELECT user_id FROM users WHERE username='$USERNAME'")
+# escape single quotes for SQL safety
+ESCAPED_USERNAME=$(printf "%s" "$USERNAME" | sed "s/'/''/g")
+
+USER_ID=$($PSQL "SELECT user_id FROM users WHERE username='$ESCAPED_USERNAME'")
 if [[ -z $USER_ID ]]
 then
-  $PSQL "INSERT INTO users(username) VALUES('$USERNAME')"
+  # new user: insert and re-query user_id
+  $PSQL "INSERT INTO users(username) VALUES('$ESCAPED_USERNAME')" > /dev/null
+  USER_ID=$($PSQL "SELECT user_id FROM users WHERE username='$ESCAPED_USERNAME'")
   echo "Welcome, $USERNAME! It looks like this is your first time here."
 else
+  # existing user: compute games played and best game
   GAMES_PLAYED=$($PSQL "SELECT COUNT(*) FROM games WHERE user_id=$USER_ID")
   BEST_GAME=$($PSQL "SELECT MIN(guesses) FROM games WHERE user_id=$USER_ID")
+  # nếu BEST_GAME là null (chưa có game), đặt thành 0 để in số
+  if [[ -z $BEST_GAME ]]
+  then
+    BEST_GAME=0
+  fi
   echo "Welcome back, $USERNAME! You have played $GAMES_PLAYED games, and your best game took $BEST_GAME guesses."
 fi
 
@@ -27,12 +40,15 @@ do
     echo "That is not an integer, guess again:"
     continue
   fi
+
   NUMBER_OF_GUESSES=$((NUMBER_OF_GUESSES + 1))
+
   if [[ $GUESS -eq $SECRET_NUMBER ]]
   then
+    # in đúng thông điệp yêu cầu rồi kết thúc
     echo "You guessed it in $NUMBER_OF_GUESSES tries. The secret number was $SECRET_NUMBER. Nice job!"
-    $PSQL "INSERT INTO games(user_id, guesses) VALUES($USER_ID, $NUMBER_OF_GUESSES)"
-    break
+    $PSQL "INSERT INTO games(user_id, guesses) VALUES($USER_ID, $NUMBER_OF_GUESSES)" > /dev/null
+    exit 0
   elif [[ $GUESS -gt $SECRET_NUMBER ]]
   then
     echo "It's lower than that, guess again:"
@@ -40,3 +56,4 @@ do
     echo "It's higher than that, guess again:"
   fi
 done
+
